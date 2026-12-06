@@ -24,27 +24,57 @@ runs:
     - name: Determine release body
       id: body
       shell: bash
+      env:
+        BODY: ${{ inputs.body }}
       run: |
-        if [ -n "${{ inputs.body }}" ]; then
-          echo "text<<EOF" >> "$GITHUB_OUTPUT"
-          echo "${{ inputs.body }}" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
-        else
-          echo "text<<EOF" >> "$GITHUB_OUTPUT"
-          echo "Automated build from the sami branch." >> "$GITHUB_OUTPUT"
-          echo "" >> "$GITHUB_OUTPUT"
-          echo "Commit: ${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
+        delim="BODY_$(od -An -N 16 -t x1 /dev/urandom | tr -d ' \n')"
+        {
+          echo "text<<$delim"
+          if [ -n "$BODY" ]; then
+            printf '%s\n' "$BODY"
+          else
+            echo "Automated build from the sami branch."
+            echo ""
+            echo "Commit: ${GITHUB_SHA}"
+          fi
+          echo "$delim"
+        } >> "$GITHUB_OUTPUT"
+
+    # GitHub refuses to create a release with the job's GITHUB_TOKEN when its
+    # target_commitish names a commit that changes files under .github/workflows/
+    # compared with the default branch. The release API ignores target_commitish
+    # for a tag that already exists, so the action makes the tag itself first.
+    - name: Tag the commit that was built
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        if create_err=$(gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent 2>&1); then
+          echo "::notice::Created tag $TAG at $GITHUB_SHA"
+          exit 0
         fi
+        # The tag may exist already: a rerun, another job of this run, or a push.
+        tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha) || tag_sha=""
+        if [ "$tag_sha" = "$GITHUB_SHA" ]; then
+          echo "::notice::Tag $TAG already names $GITHUB_SHA"
+          exit 0
+        fi
+        echo "::error::Could not create tag $TAG at $GITHUB_SHA: $create_err"
+        if [ -n "$tag_sha" ]; then
+          echo "::error::Tag $TAG names $tag_sha, not $GITHUB_SHA; no release is made"
+        fi
+        exit 1
 
     - name: Create release
       uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ inputs.tag }}
-        # Tag the commit that was built. Left unset, the release API creates the
-        # tag at the repository's default branch, so every sami tag pointed at
-        # upstream main instead of the sami commit its assets were built from.
-        target_commitish: ${{ github.sha }}
+        # The previous step made the tag at the built commit. target_commitish is
+        # left out: GitHub refuses the job's token when it names a commit that
+        # changes workflow files, and the release API ignores it for an existing tag.
         name: "sami build ${{ inputs.tag }}"
         body: ${{ steps.body.outputs.text }}
         files: ${{ inputs.files }}
