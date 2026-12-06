@@ -40,11 +40,9 @@ runs:
           echo "$delim"
         } >> "$GITHUB_OUTPUT"
 
-    # GitHub can refuse the job's GITHUB_TOKEN when a release's target_commitish,
-    # or a tag made through POST /git/refs, names a commit that changes files under
-    # .github/workflows/ compared with the default branch. It takes a git push of a
-    # tag at a commit it already has, and the release API ignores target_commitish
-    # for an existing tag.
+    # GitHub can require workflow permission for release creation and POST /git/refs.
+    # A git push can tag a commit the repository already has with the job's token.
+    # The release API ignores target_commitish when the tag already exists.
     - name: Tag the commit that was built
       shell: bash
       env:
@@ -72,7 +70,8 @@ runs:
           echo "::notice::Tag $TAG already names $GITHUB_SHA"
           exit 0
         fi
-        echo "::error::Could not create tag $TAG at $GITHUB_SHA: $push_err"
+        printf '%s\n' "$push_err" >&2
+        echo "::error::Could not create tag $TAG at $GITHUB_SHA. See the git error above."
         if [ -n "$tag_sha" ]; then
           echo "::error::Tag $TAG names $tag_sha, not $GITHUB_SHA; no release is made"
         fi
@@ -82,9 +81,7 @@ runs:
       uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ inputs.tag }}
-        # The previous step made the tag at the built commit. target_commitish is
-        # left out: GitHub refuses the job's token when it names a commit that
-        # changes workflow files, and the release API ignores it for an existing tag.
+        # The previous step made the tag at the built commit.
         name: "sami build ${{ inputs.tag }}"
         body: ${{ steps.body.outputs.text }}
         files: ${{ inputs.files }}
