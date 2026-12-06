@@ -40,10 +40,11 @@ runs:
           echo "$delim"
         } >> "$GITHUB_OUTPUT"
 
-    # GitHub refuses to create a release with the job's GITHUB_TOKEN when its
-    # target_commitish names a commit that changes files under .github/workflows/
-    # compared with the default branch. The release API ignores target_commitish
-    # for a tag that already exists, so the action makes the tag itself first.
+    # GitHub can refuse the job's GITHUB_TOKEN when a release's target_commitish,
+    # or a tag made through POST /git/refs, names a commit that changes files under
+    # .github/workflows/ compared with the default branch. It takes a git push of a
+    # tag at a commit it already has, and the release API ignores target_commitish
+    # for an existing tag.
     - name: Tag the commit that was built
       shell: bash
       env:
@@ -51,9 +52,18 @@ runs:
         TAG: ${{ inputs.tag }}
       run: |
         set -euo pipefail
-        if create_err=$(gh api "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent 2>&1); then
-          echo "::notice::Created tag $TAG at $GITHUB_SHA"
+        scratch="$(mktemp -d)"
+        trap 'rm -rf "$scratch"' EXIT
+        git init -q --bare "$scratch"
+        # git reads the token from the environment, so no command line carries it.
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader"
+        GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+        export GIT_CONFIG_VALUE_0
+        repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+        if push_err=$(git -C "$scratch" fetch -q --depth=1 "$repo" "$GITHUB_SHA" 2>&1 &&
+            git -C "$scratch" push -q "$repo" "$GITHUB_SHA:refs/tags/$TAG" 2>&1); then
+          echo "::notice::Tag $TAG names $GITHUB_SHA"
           exit 0
         fi
         # The tag may exist already: a rerun, another job of this run, or a push.
@@ -62,7 +72,7 @@ runs:
           echo "::notice::Tag $TAG already names $GITHUB_SHA"
           exit 0
         fi
-        echo "::error::Could not create tag $TAG at $GITHUB_SHA: $create_err"
+        echo "::error::Could not create tag $TAG at $GITHUB_SHA: $push_err"
         if [ -n "$tag_sha" ]; then
           echo "::error::Tag $TAG names $tag_sha, not $GITHUB_SHA; no release is made"
         fi

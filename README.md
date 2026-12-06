@@ -22,9 +22,10 @@ Outputs: `version`, `tag`, `timestamp`
 
 Creates a GitHub Release and uploads assets.
 
-The action creates the tag at the job's commit (`github.sha`) itself, then the
-release for that tag, so the job needs `permissions: contents: write`. This lets
-the job's own `GITHUB_TOKEN` release a commit that changes workflow files.
+The action pushes the tag at the job's commit (`github.sha`) with git and the
+job's own token, then creates the release for that tag, so the job needs
+`permissions: contents: write`. This lets the job's own `GITHUB_TOKEN` release a
+commit that changes workflow files.
 
 ```yaml
 - uses: sjawhar/.github/.github/actions/sami-release@v1
