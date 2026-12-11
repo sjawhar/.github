@@ -27,20 +27,30 @@ Creates a GitHub Release and uploads assets.
   with:
     tag: ${{ steps.version.outputs.tag }}
     files: dist/*.*
-    body_path: release-notes.md  # optional, UTF-8 release body file
+    body_path: ${{ github.workspace }}/release-notes.md  # optional, UTF-8 release body file
 ```
 
 `body_path` is optional and defaults to `''`. It follows the behavior of
 `softprops/action-gh-release@v2`:
 
-- When `body_path` is non-empty and readable, the file's UTF-8 contents override
-  `body` and the generated default body. An empty `body_path` keeps the existing
-  behavior: use `body` when non-empty, otherwise generate the default body.
-- Relative paths are resolved from the runner's working directory, not the
-  action's directory. Callers may also pass an absolute path.
+- A readable, non-empty file supplies its UTF-8 contents instead of `body` or the
+  generated default body. An empty `body_path` keeps the existing behavior: use
+  `body` when non-empty, otherwise generate the default body.
+- Relative paths are resolved from the JavaScript publisher process's current
+  working directory (normally `GITHUB_WORKSPACE`), not the action's checkout.
+  `defaults.run.working-directory` applies only to `run` steps and does not set
+  the publisher's working directory. Prefer an absolute path to select the exact file.
 - If the file cannot be read, the publisher logs a warning and falls back to
   `body` or the generated default body. This is **not fail-closed**: publication
-  can continue with fallback text. Callers that need exact published bytes must
-  compare the published release body with their file.
-- GitHub's release body size limits still apply. Publishing for a tag that
-  already has a release updates that release and overwrites its body by default.
+  can continue with fallback text.
+- A readable zero-byte file creates an empty release body. When updating an
+  existing release for the same tag, an empty file keeps the existing body and
+  cannot clear it. Non-empty content replaces the existing body, subject to
+  truncation below.
+- On both creation and update, the publisher silently truncates bodies to the
+  first 124,999 UTF-16 code units (`substring(0, 124999)`). Publication can still
+  succeed with truncated text.
+
+Callers requiring exact bytes must compare the UTF-8 bytes of the published body
+returned by GitHub with the original file. Never truncate the original file to
+make this check pass.
