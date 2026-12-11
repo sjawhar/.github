@@ -24,27 +24,64 @@ runs:
     - name: Determine release body
       id: body
       shell: bash
+      env:
+        BODY: ${{ inputs.body }}
       run: |
-        if [ -n "${{ inputs.body }}" ]; then
-          echo "text<<EOF" >> "$GITHUB_OUTPUT"
-          echo "${{ inputs.body }}" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
-        else
-          echo "text<<EOF" >> "$GITHUB_OUTPUT"
-          echo "Automated build from the sami branch." >> "$GITHUB_OUTPUT"
-          echo "" >> "$GITHUB_OUTPUT"
-          echo "Commit: ${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
+        delim="BODY_$(od -An -N 16 -t x1 /dev/urandom | tr -d ' \n')"
+        {
+          echo "text<<$delim"
+          if [ -n "$BODY" ]; then
+            printf '%s\n' "$BODY"
+          else
+            echo "Automated build from the sami branch."
+            echo ""
+            echo "Commit: ${GITHUB_SHA}"
+          fi
+          echo "$delim"
+        } >> "$GITHUB_OUTPUT"
+
+    # GitHub can require workflow permission for release creation and POST /git/refs.
+    # A git push can tag a commit the repository already has with the job's token.
+    # The release API ignores target_commitish when the tag already exists.
+    - name: Tag the commit that was built
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        scratch="$(mktemp -d)"
+        trap 'rm -rf "$scratch"' EXIT
+        git init -q --bare "$scratch"
+        # git reads the token from the environment, so no command line carries it.
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader"
+        GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+        export GIT_CONFIG_VALUE_0
+        repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+        if push_err=$(git -C "$scratch" fetch -q --depth=1 "$repo" "$GITHUB_SHA" 2>&1 &&
+            git -C "$scratch" push -q "$repo" "$GITHUB_SHA:refs/tags/$TAG" 2>&1); then
+          echo "::notice::Tag $TAG names $GITHUB_SHA"
+          exit 0
         fi
+        # The tag may exist already: a rerun, another job of this run, or a push.
+        tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha) || tag_sha=""
+        if [ "$tag_sha" = "$GITHUB_SHA" ]; then
+          echo "::notice::Tag $TAG already names $GITHUB_SHA"
+          exit 0
+        fi
+        printf '%s\n' "$push_err" >&2
+        echo "::error::Could not create tag $TAG at $GITHUB_SHA. See the git error above."
+        if [ -n "$tag_sha" ]; then
+          echo "::error::Tag $TAG names $tag_sha, not $GITHUB_SHA; no release is made"
+        fi
+        exit 1
 
     - name: Create release
       uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ inputs.tag }}
-        # Tag the commit that was built. Left unset, the release API creates the
-        # tag at the repository's default branch, so every sami tag pointed at
-        # upstream main instead of the sami commit its assets were built from.
-        target_commitish: ${{ github.sha }}
+        # The previous step made the tag at the built commit.
         name: "sami build ${{ inputs.tag }}"
         body: ${{ steps.body.outputs.text }}
         files: ${{ inputs.files }}
