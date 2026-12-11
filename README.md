@@ -27,11 +27,22 @@ Creates a GitHub Release and uploads assets.
   with:
     tag: ${{ steps.version.outputs.tag }}
     files: dist/*.*
-    body_path: ${{ github.workspace }}/release-notes.md  # optional, UTF-8 release body file
 ```
 
 `body_path` is optional and defaults to `''`.
-It uses `softprops/action-gh-release@v2`.
+The current `v1` tag names a revision that neither declares nor forwards it,
+so a caller that sets it there gets no release-body file. To use it, pin the
+action to the full revision of this repository that contains the input:
+
+```yaml
+- uses: sjawhar/.github/.github/actions/sami-release@<full revision containing body_path>
+  with:
+    tag: ${{ steps.version.outputs.tag }}
+    files: dist/*.*
+    body_path: ${{ github.workspace }}/release-notes.md  # UTF-8 release body file
+```
+
+The action forwards it to `softprops/action-gh-release@v2`.
 
 The details below were checked at
 `3bb12739c298aeb8a4eeaf626c5b8d85266b0e65`.
