@@ -13,6 +13,10 @@ inputs:
     description: 'Release body text'
     required: false
     default: ''
+  body_path:
+    description: 'Path to a UTF-8 release body file (overrides body when readable)'
+    required: false
+    default: ''
   prerelease:
     description: 'Mark as pre-release'
     required: false
@@ -47,5 +51,6 @@ runs:
         target_commitish: ${{ github.sha }}
         name: "sami build ${{ inputs.tag }}"
         body: ${{ steps.body.outputs.text }}
+        body_path: ${{ inputs.body_path }}
         files: ${{ inputs.files }}
         prerelease: ${{ inputs.prerelease }}
