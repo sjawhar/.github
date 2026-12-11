@@ -30,8 +30,12 @@ Creates a GitHub Release and uploads assets.
     body_path: ${{ github.workspace }}/release-notes.md  # optional, UTF-8 release body file
 ```
 
-`body_path` is optional and defaults to `''`. It follows the behavior of
-`softprops/action-gh-release@v2`:
+`body_path` is optional and defaults to `''`.
+It uses `softprops/action-gh-release@v2`.
+
+The details below were checked at
+`3bb12739c298aeb8a4eeaf626c5b8d85266b0e65`.
+`@v2` is a moving tag; recheck these details after its revision changes.
 
 - A readable, non-empty file supplies its UTF-8 contents instead of `body` or the
   generated default body. An empty `body_path` keeps the existing behavior: use
